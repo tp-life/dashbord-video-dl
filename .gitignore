@@ -1,0 +1,5 @@
+/bin/
+/video-dl
+*.db
+*.tmp
+.DS_Store
