@@ -94,6 +94,9 @@ type Settings struct {
 	RateLimit        string `json:"rate_limit"`
 	YTDLPPath        string `json:"ytdlp_path"`
 	FFmpegPath       string `json:"ffmpeg_path"`
+	StreamQuality    string `json:"stream_quality,omitempty"`
+	CacheSubdir      string `json:"cache_subdir,omitempty"`
+	AutoFallback     *bool  `json:"auto_fallback,omitempty"`
 }
 
 // CookieInfo describes a saved cookie file without exposing secrets.
@@ -116,11 +119,15 @@ type Store struct {
 	defaultDownloadDir string
 	tasksPath          string
 	settingsPath       string
+	sourcesPath        string
+	musicPath          string
 	cookiesDir         string
 
 	mu       sync.RWMutex
 	tasks    []*Task
 	settings Settings
+	sources  []SourceConfig
+	music    MusicLibrary
 
 	subMu sync.Mutex
 	subs  map[chan Event]struct{}
@@ -133,6 +140,7 @@ var (
 
 // DefaultSettings returns sane defaults for a fresh installation.
 func DefaultSettings(downloadDir string) Settings {
+	autoFallback := true
 	return Settings{
 		DownloadDir:      downloadDir,
 		MaxConcurrent:    2,
@@ -143,6 +151,9 @@ func DefaultSettings(downloadDir string) Settings {
 		SubLangs:         "zh-Hans,zh-CN,zh,en",
 		EmbedThumbnail:   true,
 		EmbedMetadata:    true,
+		StreamQuality:    "720p",
+		CacheSubdir:      "_cache",
+		AutoFallback:     &autoFallback,
 	}
 }
 
@@ -169,8 +180,11 @@ func Open(dataDir, defaultDownloadDir string) (*Store, error) {
 		defaultDownloadDir: defaultDownloadDir,
 		tasksPath:          filepath.Join(dataDir, "tasks.json"),
 		settingsPath:       filepath.Join(dataDir, "settings.json"),
+		sourcesPath:        filepath.Join(dataDir, "sources.json"),
+		musicPath:          filepath.Join(dataDir, "music.json"),
 		cookiesDir:         cookiesDir,
 		settings:           DefaultSettings(defaultDownloadDir),
+		music:              defaultMusicLibrary(),
 		subs:               map[chan Event]struct{}{},
 	}
 
@@ -179,6 +193,12 @@ func Open(dataDir, defaultDownloadDir string) (*Store, error) {
 	}
 	if err := s.loadTasks(); err != nil {
 		return nil, fmt.Errorf("load tasks: %w", err)
+	}
+	if err := s.loadSources(); err != nil {
+		return nil, fmt.Errorf("load sources: %w", err)
+	}
+	if err := s.loadMusic(); err != nil {
+		return nil, fmt.Errorf("load music: %w", err)
 	}
 	return s, nil
 }
@@ -266,6 +286,24 @@ func normalizeSettings(in Settings, fallbackDir string) Settings {
 	}
 	in.YTDLPPath = strings.TrimSpace(in.YTDLPPath)
 	in.FFmpegPath = strings.TrimSpace(in.FFmpegPath)
+	switch strings.TrimSpace(in.StreamQuality) {
+	case "best", "1080p", "720p", "480p":
+		in.StreamQuality = strings.TrimSpace(in.StreamQuality)
+	default:
+		in.StreamQuality = "720p"
+	}
+	in.CacheSubdir = strings.TrimSpace(in.CacheSubdir)
+	if in.CacheSubdir == "" {
+		in.CacheSubdir = "_cache"
+	} else if cleaned, err := CleanSubdir(in.CacheSubdir); err == nil {
+		in.CacheSubdir = cleaned
+	} else {
+		in.CacheSubdir = "_cache"
+	}
+	if in.AutoFallback == nil {
+		v := true
+		in.AutoFallback = &v
+	}
 	return in
 }
 

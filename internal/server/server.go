@@ -15,19 +15,21 @@ import (
 	"strings"
 	"time"
 
+	"dashbord-video-dl/internal/sources"
 	"dashbord-video-dl/internal/store"
 	"dashbord-video-dl/internal/ytdlp"
 )
 
 const (
-	Version        = "0.1.1"
+	Version        = "0.2.0"
 	maxStreamChunk = 8 << 20 // 8 MiB per 206 slice so Dashbord's 64 MiB non-attachment proxy cap is never exceeded
 )
 
-// Server wires HTTP endpoints for the Dashbord video downloader connector.
+// Server wires HTTP endpoints for the Dashbord media hub & video downloader connector.
 type Server struct {
 	st      *store.Store
 	mgr     *ytdlp.Manager
+	reg     *sources.Registry
 	uiFS    fs.FS
 	token   string
 	uiRev   string
@@ -37,12 +39,13 @@ type Server struct {
 
 // Options configures a Server instance.
 type Options struct {
-	Store   *store.Store
-	Mgr     *ytdlp.Manager
-	UIFS    fs.FS
-	Token   string
-	UIRev   string
-	OpenDir func(string) error // optional override for tests
+	Store    *store.Store
+	Mgr      *ytdlp.Manager
+	Registry *sources.Registry
+	UIFS     fs.FS
+	Token    string
+	UIRev    string
+	OpenDir  func(string) error // optional override for tests
 }
 
 // New constructs the HTTP server handler.
@@ -55,9 +58,14 @@ func New(opts Options) *Server {
 	if openFn == nil {
 		openFn = openLocalDir
 	}
+	reg := opts.Registry
+	if reg == nil && opts.Store != nil {
+		reg = sources.NewRegistry(opts.Store)
+	}
 	s := &Server{
 		st:      opts.Store,
 		mgr:     opts.Mgr,
+		reg:     reg,
 		uiFS:    opts.UIFS,
 		token:   opts.Token,
 		uiRev:   rev,
@@ -67,6 +75,9 @@ func New(opts Options) *Server {
 	return s
 }
 
+// Registry returns the media source registry (used in tests and extensions).
+func (s *Server) Registry() *sources.Registry { return s.reg }
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.handler.ServeHTTP(w, r)
 }
@@ -75,9 +86,9 @@ func (s *Server) Manifest() map[string]any {
 	return map[string]any{
 		"manifest_version": 1,
 		"id":               "video-dl",
-		"name":             "视频下载器",
+		"name":             "影音中心",
 		"version":          Version,
-		"description":      "基于 yt-dlp + ffmpeg 的独立视频/音频下载器：画质与字幕选择、后台队列、SSE 实时进度、代理与 Cookies 管理、在线预览与远程取回",
+		"description":      "Dashbord 影音中心：多平台视频推荐流、跨源音视频聚合搜索、随心听与 LRC 歌词音乐中心、自定义数据源管理及 yt-dlp 高清下载队列",
 		"author":           "dashbord",
 		"homepage":         "https://github.com/tp-life/dashbord-video-dl",
 		"health_path":      "/healthz",
@@ -92,12 +103,12 @@ func (s *Server) Manifest() map[string]any {
 		},
 		"contributes": map[string]any{
 			"page": map[string]any{
-				"title": "视频下载",
+				"title": "影音中心",
 				"icon":  "icon.svg",
-				"sub":   "yt-dlp · 队列与媒体库",
+				"sub":   "发现 · 搜索 · 音乐 · 下载队列",
 			},
 			"right_dock": map[string]any{
-				"title":         "视频下载",
+				"title":         "影音中心",
 				"icon":          "icon.svg",
 				"default_width": 360,
 				"persistent":    true,
@@ -107,6 +118,13 @@ func (s *Server) Manifest() map[string]any {
 					"id":           "recent",
 					"title":        "视频下载",
 					"description":  "快速粘贴链接并查看最近下载进度",
+					"default_span": 4,
+					"allow_side":   true,
+				},
+				map[string]any{
+					"id":           "music",
+					"title":        "迷你音乐",
+					"description":  "随心听、当前播放曲目与快捷切歌控制",
 					"default_span": 4,
 					"allow_side":   true,
 				},
@@ -162,6 +180,8 @@ func (s *Server) buildHandler() http.Handler {
 
 	mux.HandleFunc("GET /api/tools", s.handleToolsStatus)
 	mux.HandleFunc("POST /api/tools/update-ytdlp", s.handleUpdateYTDLP)
+
+	s.registerMediaHubRoutes(mux)
 
 	mux.HandleFunc("GET /api/events", s.handleEvents)
 
