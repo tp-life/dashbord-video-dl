@@ -11,11 +11,13 @@ import { createVideoPlayer } from './views/video-player.js'
 import { createFeedView } from './views/feed.js'
 import { createSearchView } from './views/search.js'
 import { createMusicView } from './views/music.js'
+import { createCollectionsView } from './views/collections.js'
+import { createCollectModal } from './views/collect-modal.js'
 import { createQueueView } from './views/queue.js'
 import { createLibraryView } from './views/library.js'
 import { createSettingsView } from './views/settings.js'
 
-const VALID_TABS = new Set(['feed', 'search', 'music', 'queue', 'library', 'settings'])
+const VALID_TABS = new Set(['feed', 'search', 'music', 'collections', 'queue', 'library', 'settings'])
 
 /** @param {any} ctx */
 export function activate(ctx) {
@@ -42,6 +44,7 @@ export function activate(ctx) {
   const loadMusicLibrary = async () => {
     try {
       musicLibrary = await api('music/library')
+      setNav()
       pageListeners.forEach((fn) => fn('music'))
     } catch {}
   }
@@ -61,54 +64,20 @@ export function activate(ctx) {
     try {
       const res = await api('music/favorites/toggle', { method: 'POST', body: JSON.stringify(item) })
       if (res.library) musicLibrary = res.library
+      setNav()
       pageListeners.forEach((fn) => fn('music'))
     } catch (e) {
       alert(e.message)
     }
   }
 
-  const addToPlaylist = async (item) => {
-    if (!item?.id) return
-    const pls = musicLibrary.playlists || []
-    let targetId = ''
-    if (!pls.length) {
-      const name = prompt('当前还没有自定义歌单，请输入新歌单名称：', '我的歌单')
-      if (!name || !name.trim()) return
-      try {
-        const pl = await api('music/playlists', { method: 'POST', body: JSON.stringify({ name: name.trim() }) })
-        targetId = pl.id
-      } catch (e) {
-        alert(e.message)
-        return
-      }
-    } else if (pls.length === 1) {
-      targetId = pls[0].id
-    } else {
-      const menu = pls.map((p, i) => `${i + 1}. ${p.name} (${(p.items || []).length}首)`).join('\n')
-      const pick = prompt(`选择要加入的歌单序号（或输入新歌单名）：\n${menu}`, '1')
-      if (!pick || !pick.trim()) return
-      const idx = Number(pick.trim()) - 1
-      if (Number.isInteger(idx) && idx >= 0 && idx < pls.length) {
-        targetId = pls[idx].id
-      } else {
-        try {
-          const pl = await api('music/playlists', { method: 'POST', body: JSON.stringify({ name: pick.trim() }) })
-          targetId = pl.id
-        } catch (e) {
-          alert(e.message)
-          return
-        }
-      }
+  let openCollectPicker = null
+  const addToPlaylist = (itemOrItems, opts = {}) => {
+    if (openCollectPicker) {
+      openCollectPicker(itemOrItems, opts)
+      return
     }
-    try {
-      await api(`music/playlists/${encodeURIComponent(targetId)}/items`, {
-        method: 'POST',
-        body: JSON.stringify(item),
-      })
-      await loadMusicLibrary()
-    } catch (e) {
-      alert(e.message)
-    }
+    alert('请先打开影音中心主页面以选择合集')
   }
 
   const updateDockBadge = () => {
@@ -127,11 +96,13 @@ export function activate(ctx) {
   const setNav = () => {
     const queueCount = tasks.filter((t) => t.status !== 'completed').length
     const libCount = tasks.filter((t) => t.status === 'completed').length
+    const colCount = (musicLibrary.playlists || []).length + (musicLibrary.favorites || []).length
     ctx.setPageNav(
       [
         { id: 'feed', label: '发现', icon: 'compass' },
         { id: 'search', label: '聚合搜索', icon: 'search' },
         { id: 'music', label: '音乐厅', icon: 'music' },
+        { id: 'collections', label: '收藏合集', icon: 'star', badge: colCount || undefined },
         { id: 'queue', label: '下载队列', icon: 'list', badge: queueCount || undefined },
         { id: 'library', label: '本地媒体库', icon: 'book-open', badge: libCount || undefined },
         { id: 'settings', label: '数据源与设置', icon: 'settings' },
@@ -375,6 +346,9 @@ export function activate(ctx) {
     api,
     streamProxyUrl,
     audioEngine,
+    isFavorited,
+    onToggleFavorite: (item) => toggleFavorite(item),
+    onCollectItem: (items, opts) => addToPlaylist(items, opts),
     onDownloadItem: (item) => void downloadMediaItem(item),
     onDownloadCollection: (items, title) => downloadCollection(items, title),
     onProbeUrl: (u) => activeProbeUrl?.(u),
@@ -422,6 +396,13 @@ export function activate(ctx) {
       syncVisibility()
     }
 
+    const collectModal = createCollectModal({
+      api,
+      getMusicLibrary: () => musicLibrary,
+      onReloadLibrary: loadMusicLibrary,
+    })
+    openCollectPicker = (items, opts) => collectModal.open(items, opts)
+
     const smartBar = createSmartBar({
       api,
       getCookies: () => cookies,
@@ -436,6 +417,7 @@ export function activate(ctx) {
       onPlayCollection: (col, idx) => {
         void videoPlayer.playCollection(col, idx, view)
       },
+      onCollectItems: (items, opts) => addToPlaylist(items, opts),
       onEnqueued: () => {
         void loadTasks(false)
         switchView('queue')
@@ -452,8 +434,11 @@ export function activate(ctx) {
       api,
       thumbUrl,
       getSources: () => sources,
+      isFavorited,
       onPlayVideo: (item) => void videoPlayer.playItem(item, view),
       onPlayMusic: (item) => audioEngine.playTrack(item),
+      onToggleFavorite: (item) => void toggleFavorite(item),
+      onCollectItem: (item) => addToPlaylist(item),
       onDownloadItem: (item) => void downloadMediaItem(item),
     })
 
@@ -467,7 +452,7 @@ export function activate(ctx) {
       onEnqueueNext: (item) => audioEngine.enqueueNext(item),
       onPlayArtist: (name, opts) => void audioEngine.playArtist(name, opts),
       onToggleFavorite: (item) => void toggleFavorite(item),
-      onAddToPlaylist: (item) => void addToPlaylist(item),
+      onAddToPlaylist: (item) => addToPlaylist(item),
       onDownloadItem: (item) => void downloadMediaItem(item),
     })
 
@@ -479,8 +464,24 @@ export function activate(ctx) {
       getMusicLibrary: () => musicLibrary,
       onReloadLibrary: loadMusicLibrary,
       onToggleFavorite: (item) => void toggleFavorite(item),
-      onAddToPlaylist: (item) => void addToPlaylist(item),
+      onAddToPlaylist: (item) => addToPlaylist(item),
       onDownloadItem: (item) => void downloadMediaItem(item),
+    })
+
+    const collectionsView = createCollectionsView({
+      api,
+      thumbUrl,
+      audioEngine,
+      getMusicLibrary: () => musicLibrary,
+      onReloadLibrary: loadMusicLibrary,
+      onPlayVideo: (item) => void videoPlayer.playItem(item, view),
+      onPlayCollection: (col, idx) => void videoPlayer.playCollection(col, idx, view),
+      onPlayMusic: (item, list) => audioEngine.playTrack(item, list),
+      onEnqueueNext: (item) => audioEngine.enqueueNext(item),
+      onToggleFavorite: (item) => void toggleFavorite(item),
+      onCollectItem: (item) => addToPlaylist(item),
+      onDownloadItem: (item) => void downloadMediaItem(item),
+      onDownloadCollection: (items, title) => downloadCollection(items, title),
     })
 
     const queueView = createQueueView({
@@ -495,9 +496,12 @@ export function activate(ctx) {
     const libraryView = createLibraryView({
       api,
       getTasks: () => tasks,
+      isFavorited,
       onPreviewTask: (t) => videoPlayer.playLocalTask(t, view),
       onPlayAsMusic: (item) => audioEngine.playTrack(item),
       onEnqueueMusic: (item) => audioEngine.enqueueNext(item),
+      onToggleFavorite: (item) => void toggleFavorite(item),
+      onCollectItem: (item) => addToPlaylist(item),
       onOpenTaskDir: openTaskDir,
       onOpenDownloadDir: openDownloadDir,
       onDeleteTask: deleteTask,
@@ -519,7 +523,7 @@ export function activate(ctx) {
       thumbUrl,
       isFavorited,
       onToggleFavorite: (item) => void toggleFavorite(item),
-      onAddToPlaylist: (item) => void addToPlaylist(item),
+      onAddToPlaylist: (item) => addToPlaylist(item),
       onDownloadTrack: (item) => void downloadMediaItem(item),
     })
 
@@ -530,10 +534,12 @@ export function activate(ctx) {
       feedView.node,
       searchView.node,
       musicView.node,
+      collectionsView.node,
       queueView.node,
       libraryView.node,
       settingsView.node,
       miniBar.node,
+      collectModal.node,
     )
     videoPlayer.mountInline(playerSlot)
 
@@ -560,6 +566,7 @@ export function activate(ctx) {
       feedView.node.style.display = view === 'feed' ? 'flex' : 'none'
       searchView.node.style.display = view === 'search' ? 'flex' : 'none'
       musicView.node.style.display = view === 'music' ? 'flex' : 'none'
+      collectionsView.node.style.display = view === 'collections' ? 'flex' : 'none'
       queueView.node.style.display = view === 'queue' ? 'flex' : 'none'
       libraryView.node.style.display = view === 'library' ? 'flex' : 'none'
       settingsView.node.style.display = view === 'settings' ? 'flex' : 'none'
@@ -567,6 +574,7 @@ export function activate(ctx) {
       videoPlayer.onTabChange(view)
       if (view === 'feed') feedView.ensureLoaded()
       if (view === 'music') musicView.refresh()
+      if (view === 'collections') collectionsView.refresh()
       if (view === 'queue') queueView.refresh()
       if (view === 'library') libraryView.refresh()
       if (view === 'settings') settingsView.refresh()
@@ -583,8 +591,12 @@ export function activate(ctx) {
       }
       if (reason === 'music' || reason === 'all') {
         miniBar.refresh()
+        collectModal.refresh()
+        feedView.refresh()
         searchView.refresh()
         if (view === 'music') musicView.refresh()
+        if (view === 'collections') collectionsView.refresh()
+        if (view === 'library') libraryView.refresh()
       }
       if (reason === 'tasks' || reason === 'all') {
         if (view === 'queue') queueView.refresh()
@@ -649,6 +661,8 @@ export function activate(ctx) {
       pageListeners.delete(onUpdate)
       progressListeners.delete(onProgress)
       activeProbeUrl = null
+      openCollectPicker = null
+      collectModal.destroy()
       miniBar.destroy()
       videoPlayer.detachToGlobalFloat()
     }
@@ -942,6 +956,7 @@ export function activate(ctx) {
     { id: 'feed', title: '打开发现推荐流', sub: '影音中心', run: () => ctx.navigate({ tab: 'feed' }) },
     { id: 'search', title: '打开全平台聚合搜索', sub: '影音中心', run: () => ctx.navigate({ tab: 'search' }) },
     { id: 'music', title: '打开音乐厅', sub: '影音中心', run: () => ctx.navigate({ tab: 'music' }) },
+    { id: 'collections', title: '打开收藏合集', sub: '影音中心', run: () => ctx.navigate({ tab: 'collections' }) },
     { id: 'radio', title: '音乐：开启随心听电台', sub: '影音中心', run: () => void audioEngine.startRadio({ mode: 'all' }) },
     { id: 'toggle-music', title: '音乐：播放 / 暂停', sub: '影音中心', run: () => audioEngine.togglePlay() },
     { id: 'next-track', title: '音乐：下一首', sub: '影音中心', run: () => void audioEngine.next(false) },

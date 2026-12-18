@@ -18,10 +18,11 @@ type MusicLibrary struct {
 	History   []PlayEntry `json:"history"`
 }
 
-// Playlist is a user-created collection of online or local tracks.
+// Playlist is a user-created collection of online or local tracks and/or videos.
 type Playlist struct {
 	ID        string      `json:"id"`
 	Name      string      `json:"name"`
+	Kind      string      `json:"kind,omitempty"` // "" | "mixed" | "video" | "music"
 	Cover     string      `json:"cover,omitempty"`
 	Items     []MediaItem `json:"items"`
 	CreatedAt time.Time   `json:"created_at"`
@@ -137,16 +138,24 @@ func (s *Store) ToggleFavorite(item MediaItem) (bool, MusicLibrary, error) {
 	return favorited, snap, nil
 }
 
-// CreatePlaylist creates a new empty custom playlist.
-func (s *Store) CreatePlaylist(name, cover string) (Playlist, error) {
+// CreatePlaylist creates a new empty custom playlist / collection.
+func (s *Store) CreatePlaylist(name, cover string, kind ...string) (Playlist, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return Playlist{}, fmt.Errorf("%w: 歌单名称不能为空", ErrInvalidInput)
+		return Playlist{}, fmt.Errorf("%w: 合集名称不能为空", ErrInvalidInput)
+	}
+	colKind := ""
+	if len(kind) > 0 {
+		switch strings.TrimSpace(strings.ToLower(kind[0])) {
+		case "video", "music", "mixed":
+			colKind = strings.TrimSpace(strings.ToLower(kind[0]))
+		}
 	}
 	now := time.Now().UTC()
 	pl := Playlist{
 		ID:        "pl_" + NewID()[:8],
 		Name:      name,
+		Kind:      colKind,
 		Cover:     strings.TrimSpace(cover),
 		Items:     []MediaItem{},
 		CreatedAt: now,
@@ -164,7 +173,7 @@ func (s *Store) CreatePlaylist(name, cover string) (Playlist, error) {
 }
 
 // UpdatePlaylist renames a playlist, updates its cover, or replaces its ordered items.
-func (s *Store) UpdatePlaylist(id, name, cover string, items []MediaItem) (Playlist, error) {
+func (s *Store) UpdatePlaylist(id, name, cover string, items []MediaItem, kind ...string) (Playlist, error) {
 	s.mu.Lock()
 	idx := -1
 	for i := range s.music.Playlists {
@@ -183,6 +192,12 @@ func (s *Store) UpdatePlaylist(id, name, cover string, items []MediaItem) (Playl
 	}
 	if cover != "" {
 		pl.Cover = strings.TrimSpace(cover)
+	}
+	if len(kind) > 0 {
+		switch strings.TrimSpace(strings.ToLower(kind[0])) {
+		case "video", "music", "mixed":
+			pl.Kind = strings.TrimSpace(strings.ToLower(kind[0]))
+		}
 	}
 	if items != nil {
 		pl.Items = make([]MediaItem, len(items))
@@ -223,11 +238,23 @@ func (s *Store) DeletePlaylist(id string) error {
 	return nil
 }
 
-// AddPlaylistItem appends a track to a playlist (deduplicating by item ID).
+// AddPlaylistItem appends an item to a playlist/collection (deduplicating by item ID).
 func (s *Store) AddPlaylistItem(playlistID string, item MediaItem) (Playlist, error) {
-	item.ID = strings.TrimSpace(item.ID)
-	if item.ID == "" || strings.TrimSpace(item.Title) == "" {
-		return Playlist{}, fmt.Errorf("%w: 曲目 ID 与标题不能为空", ErrInvalidInput)
+	return s.AddPlaylistItems(playlistID, []MediaItem{item})
+}
+
+// AddPlaylistItems appends one or more items to a playlist/collection (deduplicating by item ID).
+func (s *Store) AddPlaylistItems(playlistID string, items []MediaItem) (Playlist, error) {
+	valid := make([]MediaItem, 0, len(items))
+	for _, it := range items {
+		it.ID = strings.TrimSpace(it.ID)
+		if it.ID == "" || strings.TrimSpace(it.Title) == "" {
+			continue
+		}
+		valid = append(valid, it)
+	}
+	if len(valid) == 0 {
+		return Playlist{}, fmt.Errorf("%w: 条目 ID 与标题不能为空", ErrInvalidInput)
 	}
 	s.mu.Lock()
 	idx := -1
@@ -242,18 +269,23 @@ func (s *Store) AddPlaylistItem(playlistID string, item MediaItem) (Playlist, er
 		return Playlist{}, ErrNotFound
 	}
 	pl := s.music.Playlists[idx]
-	exists := false
+	seen := make(map[string]bool, len(pl.Items))
 	for _, it := range pl.Items {
-		if it.ID == item.ID {
-			exists = true
-			break
-		}
+		seen[it.ID] = true
 	}
-	if !exists {
+	changed := false
+	for _, item := range valid {
+		if seen[item.ID] {
+			continue
+		}
+		seen[item.ID] = true
 		pl.Items = append(pl.Items, item)
 		if pl.Cover == "" && item.Cover != "" {
 			pl.Cover = item.Cover
 		}
+		changed = true
+	}
+	if changed {
 		pl.UpdatedAt = time.Now().UTC()
 		s.music.Playlists[idx] = pl
 	}

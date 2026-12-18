@@ -42,13 +42,14 @@ func (s *Server) registerMediaHubRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("HEAD /api/media/stream/{ticket}", s.handleMediaStream)
 	mux.HandleFunc("GET /api/media/thumb", s.handleMediaThumb)
 
-	// Music library: favorites, playlists, history
+	// Favorites & collections (music + video) + history
 	mux.HandleFunc("GET /api/music/library", s.handleGetMusicLibrary)
 	mux.HandleFunc("POST /api/music/favorites/toggle", s.handleToggleFavorite)
 	mux.HandleFunc("POST /api/music/playlists", s.handleCreatePlaylist)
 	mux.HandleFunc("PUT /api/music/playlists/{id}", s.handleUpdatePlaylist)
 	mux.HandleFunc("DELETE /api/music/playlists/{id}", s.handleDeletePlaylist)
 	mux.HandleFunc("POST /api/music/playlists/{id}/items", s.handleAddPlaylistItem)
+	mux.HandleFunc("POST /api/music/playlists/{id}/items/batch", s.handleBatchAddPlaylistItems)
 	mux.HandleFunc("DELETE /api/music/playlists/{id}/items/{item_id}", s.handleRemovePlaylistItem)
 	mux.HandleFunc("POST /api/music/history", s.handleRecordPlayHistory)
 	mux.HandleFunc("DELETE /api/music/history", s.handleClearPlayHistory)
@@ -525,12 +526,13 @@ func (s *Server) handleCreatePlaylist(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name  string `json:"name"`
 		Cover string `json:"cover"`
+		Kind  string `json:"kind"`
 	}
 	if err := decodeJSON(w, r, 16<<10, &in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求格式错误"})
 		return
 	}
-	pl, err := s.st.CreatePlaylist(in.Name, in.Cover)
+	pl, err := s.st.CreatePlaylist(in.Name, in.Cover, in.Kind)
 	if errors.Is(err, store.ErrInvalidInput) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
@@ -546,15 +548,16 @@ func (s *Server) handleUpdatePlaylist(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name  string            `json:"name"`
 		Cover string            `json:"cover"`
+		Kind  string            `json:"kind"`
 		Items []store.MediaItem `json:"items"`
 	}
 	if err := decodeJSON(w, r, 256<<10, &in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求格式错误"})
 		return
 	}
-	pl, err := s.st.UpdatePlaylist(r.PathValue("id"), in.Name, in.Cover, in.Items)
+	pl, err := s.st.UpdatePlaylist(r.PathValue("id"), in.Name, in.Cover, in.Items, in.Kind)
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "歌单不存在"})
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "合集不存在"})
 		return
 	}
 	if err != nil {
@@ -567,7 +570,7 @@ func (s *Server) handleUpdatePlaylist(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeletePlaylist(w http.ResponseWriter, r *http.Request) {
 	err := s.st.DeletePlaylist(r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "歌单不存在"})
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "合集不存在"})
 		return
 	}
 	if err != nil {
@@ -585,7 +588,31 @@ func (s *Server) handleAddPlaylistItem(w http.ResponseWriter, r *http.Request) {
 	}
 	pl, err := s.st.AddPlaylistItem(r.PathValue("id"), item)
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "歌单不存在"})
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "合集不存在"})
+		return
+	}
+	if errors.Is(err, store.ErrInvalidInput) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, pl)
+}
+
+func (s *Server) handleBatchAddPlaylistItems(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Items []store.MediaItem `json:"items"`
+	}
+	if err := decodeJSON(w, r, 1<<20, &in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求格式错误"})
+		return
+	}
+	pl, err := s.st.AddPlaylistItems(r.PathValue("id"), in.Items)
+	if errors.Is(err, store.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "合集不存在"})
 		return
 	}
 	if errors.Is(err, store.ErrInvalidInput) {

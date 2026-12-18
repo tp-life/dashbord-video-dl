@@ -7,8 +7,11 @@ export function createFeedView({
   api,
   thumbUrl,
   getSources,
+  isFavorited,
   onPlayVideo,
   onPlayMusic,
+  onToggleFavorite,
+  onCollectItem,
   onDownloadItem,
 }) {
   const root = el('div', { className: 'vdl-list' })
@@ -145,12 +148,31 @@ export function createFeedView({
                 className: 'vdl-meta-line',
                 textContent: [item.artist || item.source_name, fmtViews(item.view_count)].filter(Boolean).join(' · '),
               }),
-              item.web_url && el('button', {
-                className: 'vdl-icon-btn',
-                type: 'button',
-                title: '下载到本地',
-                onclick: (e) => { e.stopPropagation(); onDownloadItem?.(item) },
-              }, icon('download', 15)),
+              el(
+                'div',
+                { className: 'vdl-actions', style: { gap: '2px' } },
+                (() => {
+                  const fav = !!isFavorited?.(item.id)
+                  return el('button', {
+                    className: `vdl-icon-btn ${fav ? 'is-fav' : ''}`,
+                    type: 'button',
+                    title: fav ? '取消收藏' : '红心收藏',
+                    onclick: (e) => { e.stopPropagation(); onToggleFavorite?.(item) },
+                  }, icon(fav ? 'heartFilled' : 'heart', 15))
+                })(),
+                el('button', {
+                  className: 'vdl-icon-btn',
+                  type: 'button',
+                  title: '收藏到合集',
+                  onclick: (e) => { e.stopPropagation(); onCollectItem?.(item) },
+                }, icon('listPlus', 15)),
+                item.web_url && el('button', {
+                  className: 'vdl-icon-btn',
+                  type: 'button',
+                  title: '下载到本地',
+                  onclick: (e) => { e.stopPropagation(); onDownloadItem?.(item) },
+                }, icon('download', 15)),
+              ),
             ),
           ),
         )
@@ -221,5 +243,6 @@ export function createFeedView({
       if (!loadedOnce) void fetchFeed({ reset: true, refresh: false })
     },
     refreshSources: () => renderSourceTabs(),
+    refresh: () => renderGrid(),
   }
 }

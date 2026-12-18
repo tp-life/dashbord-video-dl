@@ -11,6 +11,9 @@ export function createVideoPlayer({
   api,
   streamProxyUrl,
   audioEngine,
+  isFavorited,
+  onToggleFavorite,
+  onCollectItem,
   onDownloadItem,
   onDownloadCollection,
   onProbeUrl,
@@ -280,6 +283,22 @@ export function createVideoPlayer({
       },
     })
 
+    const collectSelBtn = el(
+      'button',
+      {
+        className: 'db-btn vdl-btn-sm',
+        type: 'button',
+        disabled: selectedCount === 0,
+        onclick: () => {
+          const picked = items.filter((_, i) => selectedEpSet.has(i))
+          if (!picked.length) return
+          onCollectItem?.(picked, { suggestedName: activeCollection.title || '', kind: 'video' })
+        },
+      },
+      icon('listPlus', 13),
+      `收藏所选 (${selectedCount})`,
+    )
+
     const head = el(
       'div',
       { className: 'vdl-collection-head' },
@@ -298,6 +317,7 @@ export function createVideoPlayer({
         { className: 'vdl-actions' },
         el('label', { className: 'vdl-switch' }, autoNextInput, '自动连播'),
         toggleAllBtn,
+        collectSelBtn,
         dlBtn,
       ),
     )
@@ -577,7 +597,27 @@ export function createVideoPlayer({
     }
 
     const statusEl = el('div', { className: 'vdl-empty', textContent: '正在解析在线视频流…' })
+    const favBtn = el('button', {
+      className: `vdl-icon-btn vdl-hide-mini ${isFavorited?.(item.id) ? 'is-fav' : ''}`,
+      type: 'button',
+      title: isFavorited?.(item.id) ? '取消收藏' : '红心收藏',
+      onclick: async () => {
+        await onToggleFavorite?.(item)
+        const nowFav = !!isFavorited?.(item.id)
+        favBtn.classList.toggle('is-fav', nowFav)
+        favBtn.title = nowFav ? '取消收藏' : '红心收藏'
+        favBtn.replaceChildren(icon(nowFav ? 'heartFilled' : 'heart', 15))
+      },
+    }, icon(isFavorited?.(item.id) ? 'heartFilled' : 'heart', 15))
+    const collectBtn = el('button', {
+      className: 'vdl-icon-btn vdl-hide-mini',
+      type: 'button',
+      title: '收藏到合集',
+      onclick: () => onCollectItem?.(item),
+    }, icon('listPlus', 15))
     const extraActions = [
+      favBtn,
+      collectBtn,
       item.web_url && item.source_id !== 'local' && el(
         'button',
         {

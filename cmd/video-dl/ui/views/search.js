@@ -157,6 +157,7 @@ export function createSearchView({
             )
           }
         } else {
+          const fav = !!isFavorited?.(item.id)
           actions.push(
             el('button', {
               className: 'vdl-play-circle sm',
@@ -164,6 +165,18 @@ export function createSearchView({
               title: '页内播放',
               onclick: () => onPlayVideo?.(item),
             }, icon('play', 14)),
+            el('button', {
+              className: `vdl-icon-btn ${fav ? 'is-fav' : ''}`,
+              type: 'button',
+              title: fav ? '取消收藏' : '红心收藏',
+              onclick: () => onToggleFavorite?.(item),
+            }, icon(fav ? 'heartFilled' : 'heart', 15)),
+            el('button', {
+              className: 'vdl-icon-btn',
+              type: 'button',
+              title: '收藏到合集',
+              onclick: () => onAddToPlaylist?.(item),
+            }, icon('listPlus', 15)),
           )
           if (item.web_url && item.source_id !== 'local') {
             actions.push(

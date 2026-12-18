@@ -1131,6 +1131,102 @@
   flex-shrink: 0;
 }
 
+/* ================================================================ Collect-to-Collection Modal */
+
+.vdl-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(10, 14, 24, 0.52);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.vdl-modal {
+  width: min(460px, 100%);
+  max-height: min(560px, calc(100vh - 48px));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: var(--vdl-radius-lg);
+  border: 1px solid var(--vdl-border-strong);
+  background: var(--vdl-bg);
+  color: var(--vdl-ink);
+  box-shadow: var(--vdl-shadow-float);
+}
+
+.vdl-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vdl-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  max-height: 290px;
+  padding: 2px;
+}
+
+.vdl-modal-col-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--vdl-radius-sm);
+  border: 1px solid var(--vdl-border);
+  background: var(--vdl-surface);
+  color: var(--vdl-ink);
+  cursor: pointer;
+  transition: background-color 140ms var(--vdl-ease), border-color 140ms var(--vdl-ease);
+}
+
+.vdl-modal-col-row:hover {
+  background: var(--vdl-surface-hover);
+  border-color: var(--vdl-border-strong);
+}
+
+.vdl-modal-col-row.is-selected {
+  background: var(--vdl-accent-soft);
+  border-color: color-mix(in srgb, var(--vdl-accent) 42%, transparent);
+}
+
+.vdl-modal-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1.5px solid var(--vdl-border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #ffffff;
+  background: transparent;
+}
+
+.vdl-modal-check.checked {
+  background: var(--vdl-accent);
+  border-color: var(--vdl-accent);
+}
+
+.vdl-modal-create {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--vdl-border);
+}
+
 /* ================================================================ Floating Glass Mini-Bar */
 
 .vdl-minibar-wrap {

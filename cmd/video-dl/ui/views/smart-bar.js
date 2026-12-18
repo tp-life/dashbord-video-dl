@@ -11,6 +11,7 @@ export function createSmartBar({
   onSearch,
   onPlayArtist,
   onPlayCollection,
+  onCollectItems,
   onEnqueued,
 }) {
   const wrap = el('div', { className: 'vdl-composer' })
@@ -209,6 +210,22 @@ export function createSmartBar({
       }),
     )
 
+    const collectBtn = el(
+      'button',
+      {
+        className: 'db-btn vdl-btn-sm',
+        type: 'button',
+        disabled: selectedCount === 0,
+        onclick: () => {
+          const picked = items.filter((_, i) => selectedEpSet.has(i))
+          if (!picked.length) return
+          onCollectItems?.(picked, { suggestedName: col.title || '', kind: 'video' })
+        },
+      },
+      icon('listPlus', 14),
+      `收藏所选 (${selectedCount})`,
+    )
+
     probeArea.replaceChildren(
       el(
         'div',
@@ -224,6 +241,7 @@ export function createSmartBar({
           'div',
           { className: 'vdl-actions' },
           toggleAllBtn,
+          collectBtn,
           playBtn,
           batchBtn,
           el('button', {

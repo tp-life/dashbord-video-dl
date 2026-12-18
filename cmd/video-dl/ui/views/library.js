@@ -6,9 +6,12 @@ import { icon } from '../lib/icons.js'
 export function createLibraryView({
   api,
   getTasks,
+  isFavorited,
   onPreviewTask,
   onPlayAsMusic,
   onEnqueueMusic,
+  onToggleFavorite,
+  onCollectItem,
   onOpenTaskDir,
   onOpenDownloadDir,
   onDeleteTask,
@@ -45,11 +48,11 @@ export function createLibraryView({
     listBox,
   )
 
-  const taskToMusicItem = (t) => ({
+  const taskToMediaItem = (t, forceKind = '') => ({
     id: `local:${t.id}`,
     source_id: 'local',
     source_name: '本地媒体库',
-    kind: 'music',
+    kind: forceKind || (t.media_kind === 'audio' ? 'music' : 'video'),
     title: t.title || t.file_name || t.url,
     artist: t.uploader || '',
     cover: t.thumbnail || '',
@@ -81,9 +84,11 @@ export function createLibraryView({
         'div',
         { className: 'vdl-list-surface' },
         ...shown.map((t) => {
+          const mediaItem = taskToMediaItem(t)
+          const fav = !!isFavorited?.(mediaItem.id)
           const triggerPlay = () => {
             if (!t.file_exists) return
-            if (t.media_kind === 'audio') onPlayAsMusic?.(taskToMusicItem(t))
+            if (t.media_kind === 'audio') onPlayAsMusic?.(taskToMediaItem(t, 'music'))
             else onPreviewTask?.(t)
           }
           const actions = []
@@ -99,11 +104,23 @@ export function createLibraryView({
                 className: 'vdl-icon-btn',
                 type: 'button',
                 title: '加入音乐播放队列',
-                onclick: () => onEnqueueMusic?.(taskToMusicItem(t)),
+                onclick: () => onEnqueueMusic?.(taskToMediaItem(t, 'music')),
               }, icon('plus', 15)),
             )
           }
           actions.push(
+            el('button', {
+              className: `vdl-icon-btn ${fav ? 'is-fav' : ''}`,
+              type: 'button',
+              title: fav ? '取消收藏' : '红心收藏',
+              onclick: () => onToggleFavorite?.(mediaItem),
+            }, icon(fav ? 'heartFilled' : 'heart', 15)),
+            el('button', {
+              className: 'vdl-icon-btn',
+              type: 'button',
+              title: '收藏到合集',
+              onclick: () => onCollectItem?.(mediaItem),
+            }, icon('listPlus', 15)),
             el('button', { className: 'vdl-icon-btn', type: 'button', title: '在访达中打开', onclick: () => onOpenTaskDir?.(t.id) }, icon('folder', 15)),
           )
           if (t.file_exists) {
